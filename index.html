@@ -113,8 +113,7 @@ input,select,textarea{font:inherit;color:inherit}
 .ex-name small{color:var(--fg-dim);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em}
 .ex-name .chip{display:inline-block;margin-top:4px;font-size:9.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--up);border:1px solid currentColor;border-radius:999px;padding:1px 7px}
 .reps-grid{display:flex;gap:5px}
-.reps-grid input{flex:1 1 0;min-width:42px;width:100%;text-align:center;padding:8px 4px}
-.f-reps{flex:1 1 146px;min-width:146px}
+.field .reps-grid input{flex:1 1 0;min-width:44px;width:auto;text-align:center;padding:8px 4px}
 .ex-load{text-align:right;flex:0 0 auto}
 .ex-load .w{font-family:var(--font-display);font-weight:700;font-size:21px;letter-spacing:-.02em;display:block}
 .ex-load .w i{font-style:normal;font-size:11px;font-weight:500;color:var(--fg-dim);margin-left:2px}
@@ -131,17 +130,12 @@ input,select,textarea{font:inherit;color:inherit}
 .field label{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--fg-dim);font-weight:600}
 .field input{
   background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:8px 9px;
-  font-variant-numeric:tabular-nums;width:100%;
+  font-variant-numeric:tabular-nums;width:100%;min-width:0;max-width:100%;
 }
 .field input:focus-visible,.tab:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.f-weight{flex:1 1 150px}
-@media (max-width:540px){
-  .f-weight{flex:1 1 100%}
-  .f-reps{flex:1 1 146px}
-  .f-date{flex:1 1 150px}
-}
-.f-reps{flex:0 1 74px}
-.f-date{flex:1 1 136px}
+.f-weight{flex:1 1 200px}
+.f-reps{flex:1 1 150px;min-width:150px}
+.f-date{flex:1 1 150px;min-width:0}
 .stepper{display:flex;align-items:center;gap:6px}
 .stepper input{flex:1 1 auto;min-width:0}
 .stepper button{
@@ -193,6 +187,11 @@ svg.chart{display:block;width:100%;height:auto;max-width:100%}
 .prow .pv small{display:block;font-size:11px;color:var(--fg-dim)}
 .prow .pv small.up{color:var(--up)}
 .skeleton{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px;color:var(--fg-dim);font-size:13.5px}
+/* Narrow screens: a date input will not shrink below its intrinsic width,
+   so each control gets its own row. Must stay last in the cascade. */
+@media (max-width:620px){
+  .f-weight,.f-reps,.f-date{flex:1 1 100% !important}
+}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
