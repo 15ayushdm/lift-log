@@ -252,7 +252,7 @@ if (!window.supabase) {
   var SUPABASE_URL = 'https://nufwvbyyymhojrvcnijy.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_ktptNBumOnqoEQHa-n24mg_jUUs698i';
 
-  var STORE_KEY = 'liftlog.v1';
+  var LEGACY_KEY = 'liftlog.v1';   // pre-sync single-browser data, migrated once
 
   var DAYS = [
     {k:'tue', label:'Tue', sub:'Push'},
@@ -423,27 +423,49 @@ if (!window.supabase) {
   function clearFlash(){ elNote.hidden = true; elNote.innerHTML = ''; }
 
   // ---------- storage ----------
-  function load(){
-    var raw = null;
-    try { raw = window.localStorage.getItem(STORE_KEY); }
-    catch(e){ storageOK = false; }
+  // Logged weights belong to an account, never to the page. Signed out, the
+  // plan is visible but carries no numbers, so this public page shows a
+  // visitor nothing about anyone's training.
+  function storeKey(){
+    return session && session.user ? 'liftlog.v1.' + session.user.id : null;
+  }
 
-    if (!storageOK){
-      flash('This browser is blocking local storage, so entries will not survive a refresh. Private windows usually cause this.');
-      seed();
-      return;
-    }
-    if (!raw){ seed(); save(); return; }
+  function planOnly(){
+    exercises = SEED_EXERCISES.map(function(e){
+      var r = SEED_RANGES[e.id] || [3,6,8];
+      return {id:e.id, name:e.name, day:e.day, note:e.note, order:e.order, archived:false,
+              sets:r[0], repLow:r[1], repHigh:r[2]};
+    });
+    logs = [];
+  }
+
+  function startingWeights(){
+    var i = 0;
+    return Object.keys(SEED_WEIGHTS).map(function(k){
+      i++;
+      return {id:'l' + k, exerciseId:k, weight:SEED_WEIGHTS[k], reps:[], date:todayISO(), ts:i};
+    });
+  }
+
+  function readStore(key){
+    if (!key) return null;
+    var raw = null;
+    try { raw = window.localStorage.getItem(key); }
+    catch(e){ storageOK = false; return null; }
+    if (!raw) return null;
     try {
       var parsed = JSON.parse(raw);
-      exercises = Array.isArray(parsed.exercises) ? parsed.exercises : [];
-      logs = Array.isArray(parsed.logs) ? parsed.logs : [];
-      if (!exercises.length) seed(); else migrate();
-    } catch(e){
-      flash('The saved data could not be read, so the starting plan was restored.');
-      seed();
-    }
+      if (!Array.isArray(parsed.exercises) || !parsed.exercises.length) return null;
+      return {exercises: parsed.exercises, logs: Array.isArray(parsed.logs) ? parsed.logs : []};
+    } catch(e){ return null; }
   }
+
+  function adopt(state){
+    exercises = state.exercises;
+    logs = state.logs;
+    migrate();
+  }
+
   function migrate(){
     exercises.forEach(function(e){
       if (!e.sets) e.sets = 3;
@@ -453,29 +475,20 @@ if (!window.supabase) {
       }
     });
   }
-  function seed(){
-    exercises = SEED_EXERCISES.map(function(e){
-      var r = SEED_RANGES[e.id] || [3,6,8];
-      return {id:e.id, name:e.name, day:e.day, note:e.note, order:e.order, archived:false,
-              sets:r[0], repLow:r[1], repHigh:r[2]};
-    });
-    var i = 0;
-    logs = Object.keys(SEED_WEIGHTS).map(function(k){
-      i++;
-      return {id:'l' + k, exerciseId:k, weight:SEED_WEIGHTS[k], reps:[], date:todayISO(), ts:i};
-    });
-  }
+
   function save(){
-    if (!storageOK) return;
+    var key = storeKey();
+    if (!key || !storageOK) return;
     try {
-      window.localStorage.setItem(STORE_KEY, JSON.stringify({
-        version:1, savedAt:new Date().toISOString(), exercises:exercises, logs:logs
+      window.localStorage.setItem(key, JSON.stringify({
+        version:2, savedAt:new Date().toISOString(), exercises:exercises, logs:logs
       }));
     } catch(e){
       storageOK = false;
       flash('Could not save to this browser. Export a backup before you close the tab.');
     }
   }
+
   function commit(){ save(); queuePush(); render(); }
 
   // ---------- sync ----------
@@ -484,6 +497,8 @@ if (!window.supabase) {
   var pushTimer = null;
   var pulledAt = null;
   var syncing = false;
+
+  function signedIn(){ return !!(session && session.user); }
 
   function configured(){
     return SUPABASE_URL.indexOf('__') !== 0 && SUPABASE_KEY.indexOf('__') !== 0;
@@ -505,13 +520,16 @@ if (!window.supabase) {
       return;
     }
     if (!window.supabase || !window.supabase.createClient){
-      setSync('bad', 'Sync library blocked \u2014 local only');
+      setSync('bad', 'Cannot sign in');
+      flash('The sign-in library did not load, usually a blocked CDN or an extension. ' +
+            'Without it this page cannot reach your log. Try another network or browser.');
       return;
     }
     try {
       sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
     } catch(e){
-      setSync('bad', 'Sync unavailable \u2014 local only');
+      setSync('bad', 'Cannot sign in');
+      flash('Sync could not start, so this page cannot reach your log.');
       return;
     }
 
@@ -520,7 +538,7 @@ if (!window.supabase) {
     sb.auth.getSession().then(function(res){
       onSession((res && res.data && res.data.session) || null);
     }).catch(function(){
-      setSync('bad', 'Sync unavailable \u2014 local only');
+      setSync('bad', 'Cannot sign in');
     });
 
     sb.auth.onAuthStateChange(function(_evt, s){ onSession(s || null); });
@@ -536,6 +554,7 @@ if (!window.supabase) {
     session = s;
     var now = s && s.user && s.user.id;
     if (!now){
+      if (was){ planOnly(); render(); }
       setSync('off', 'Not signed in');
       showAuth(true);
       return;
@@ -560,16 +579,20 @@ if (!window.supabase) {
         if (row && row.data && Array.isArray(row.data.exercises) && row.data.exercises.length){
           var remoteAt = row.updated_at;
           if (adoptAlways || !pulledAt || remoteAt > pulledAt){
-            exercises = row.data.exercises;
-            logs = Array.isArray(row.data.logs) ? row.data.logs : [];
-            migrate();
+            adopt({exercises: row.data.exercises, logs: row.data.logs});
             save();
             render();
           }
           pulledAt = remoteAt;
           synced();
         } else {
-          // Nothing stored yet for this account: this device seeds it.
+          // Nothing stored for this account yet. Prefer what this browser
+          // already holds for it, then anything saved before sync existed,
+          // and fall back to the starting plan and weights.
+          var local = readStore(storeKey()) || readStore(LEGACY_KEY);
+          if (local) adopt(local); else { planOnly(); logs = startingWeights(); }
+          save();
+          render();
           push();
         }
       })
@@ -646,8 +669,10 @@ if (!window.supabase) {
     sb.auth.signOut().then(function(){
       session = null;
       pulledAt = null;
+      planOnly();
       setSync('off', 'Not signed in');
       showAuth(true);
+      render();
     });
   }
 
@@ -834,10 +859,14 @@ if (!window.supabase) {
             '<input id="dt-' + ex.id + '" type="date" value="' + esc(d.date || todayISO()) + '" data-act="draft" data-id="' + ex.id + '" data-k="date"></div>' +
         '</div>' +
         '<div class="actions" style="margin-top:10px">' +
-          '<button class="btn" data-act="save-log" data-id="' + ex.id + '">Log it</button>' +
+          '<button class="btn" data-act="save-log" data-id="' + ex.id + '"' + (signedIn() ? '' : ' disabled') + '>Log it</button>' +
           '<button class="btn quiet" data-act="mode" data-id="' + ex.id + '" data-mode="edit">Edit exercise</button>' +
           '<button class="btn quiet" data-act="mode" data-id="' + ex.id + '" data-mode="swap">Swap for another</button>' +
         '</div></div>';
+
+      if (!signedIn()){
+        html += '<div class="muted">Sign in above to load your weights and log a set.</div>';
+      }
 
       html += '<div class="panel"><h3>Progression</h3>';
       if (h.length === 1){
@@ -1205,7 +1234,7 @@ if (!window.supabase) {
     if (email) signIn(email);
   });
 
-  load();
+  planOnly();
   render();
   initSync();
 })();
