@@ -18,8 +18,8 @@ stylesheet. Open the file directly from disk and it runs.
 
 ## Data
 
-Sign in with an emailed link and the log syncs across devices, backed by a Supabase
-table. Entries are also written to `localStorage`, so the page keeps working while
+Sign in with an email and password and the log syncs across devices, backed by a
+Supabase table. No email is ever sent, so there is no delivery quota to run into. Entries are also written to `localStorage`, so the page keeps working while
 signed out or offline and uploads on the next change.
 
 The Supabase project URL and publishable key in `index.html` are meant to ship in

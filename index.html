@@ -216,14 +216,19 @@ svg.chart{display:block;width:100%;height:auto;max-width:100%}
     <div class="panel authpanel">
       <div>
         <h3>Sync across devices</h3>
-        <p class="muted" id="authHint">Sign in and this log follows you to any device. We email a link, so there is no password.</p>
+        <p class="muted" id="authHint">Sign in and this log follows you to any device.</p>
       </div>
       <form class="authrow" id="authForm">
-        <div class="field" style="flex:1 1 220px">
+        <div class="field" style="flex:2 1 200px">
           <label for="authEmail">Email</label>
           <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
         </div>
-        <button class="btn" type="submit" id="btnSignIn">Email me a link</button>
+        <div class="field" style="flex:1 1 160px">
+          <label for="authPass">Password</label>
+          <input id="authPass" type="password" autocomplete="current-password" minlength="6" required>
+        </div>
+        <button class="btn" type="submit" id="btnSignIn">Sign in</button>
+        <button class="btn ghost" type="button" id="btnSignUp">Create account</button>
       </form>
     </div>
   </div>
@@ -643,24 +648,71 @@ if (!window.supabase) {
     flash('Sync error: ' + msg + '.' + hint + ' Your entries are safe in this browser and will upload once this is resolved.');
   }
 
-  function signIn(email){
+  function authFields(){
+    return {
+      email: (document.getElementById('authEmail').value || '').trim(),
+      pass: document.getElementById('authPass').value || ''
+    };
+  }
+
+  function authBusy(btn, on, label){
+    btn.disabled = on;
+    btn.textContent = on ? 'Working\u2026' : label;
+    document.getElementById('btnSignIn').disabled = on;
+    document.getElementById('btnSignUp').disabled = on;
+  }
+
+  function authError(err){
+    var msg = (err && err.message) || 'unknown error';
+    if (/invalid login credentials/i.test(msg)){
+      return 'That email and password do not match an account. If this is a new device, use the same password you set the first time; if you have never signed in here, choose Create account.';
+    }
+    if (/user already registered/i.test(msg)){
+      return 'An account already exists for that email. Use Sign in instead.';
+    }
+    if (/password/i.test(msg) && /least|short/i.test(msg)){
+      return 'Password is too short. Use at least six characters.';
+    }
+    if (/email rate limit|over_email_send_rate/i.test(msg)){
+      return 'The project is still set to confirm new accounts by email, and that quota is used up. Turn off "Confirm email" in Supabase, then try again.';
+    }
+    return msg;
+  }
+
+  function signIn(){
     if (!sb){ flash('Sync is not configured on this copy of the page.'); return; }
+    var f = authFields();
+    if (!f.email || !f.pass){ flash('Enter your email and password.'); return; }
     var btn = document.getElementById('btnSignIn');
-    btn.disabled = true;
-    btn.textContent = 'Sending\u2026';
-    sb.auth.signInWithOtp({
-      email: email,
-      options: {emailRedirectTo: window.location.origin + window.location.pathname}
-    }).then(function(res){
-      btn.disabled = false;
-      btn.textContent = 'Email me a link';
+    authBusy(btn, true, 'Sign in');
+    sb.auth.signInWithPassword({email:f.email, password:f.pass}).then(function(res){
+      authBusy(btn, false, 'Sign in');
       if (res.error) throw res.error;
-      document.getElementById('authHint').textContent =
-        'Link sent to ' + email + '. Open it on this device to finish signing in.';
+      clearFlash();
     }).catch(function(err){
-      btn.disabled = false;
-      btn.textContent = 'Email me a link';
-      flash('Could not send the link: ' + ((err && err.message) || 'unknown error'));
+      authBusy(btn, false, 'Sign in');
+      flash(authError(err));
+    });
+  }
+
+  function signUp(){
+    if (!sb){ flash('Sync is not configured on this copy of the page.'); return; }
+    var f = authFields();
+    if (!f.email || !f.pass){ flash('Enter an email and a password of at least six characters.'); return; }
+    var btn = document.getElementById('btnSignUp');
+    authBusy(btn, true, 'Create account');
+    sb.auth.signUp({email:f.email, password:f.pass}).then(function(res){
+      authBusy(btn, false, 'Create account');
+      if (res.error) throw res.error;
+      if (res.data && res.data.session){
+        clearFlash();
+      } else {
+        flash('Account created, but the project still requires email confirmation. ' +
+              'Turn off "Confirm email" in Supabase and sign in, or open the confirmation email.');
+      }
+    }).catch(function(err){
+      authBusy(btn, false, 'Create account');
+      flash(authError(err));
     });
   }
 
@@ -1230,9 +1282,9 @@ if (!window.supabase) {
 
   document.getElementById('authForm').addEventListener('submit', function(e){
     e.preventDefault();
-    var email = (document.getElementById('authEmail').value || '').trim();
-    if (email) signIn(email);
+    signIn();
   });
+  document.getElementById('btnSignUp').addEventListener('click', function(){ signUp(); });
 
   planOnly();
   render();
