@@ -236,6 +236,12 @@ svg.chart{display:block;width:100%;height:auto;max-width:100%}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
+// If the pinned build is unavailable, fall back to the latest v2.
+if (!window.supabase) {
+  document.write('<scr' + 'ipt src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"><\/scr' + 'ipt>');
+}
+</script>
+<script>
 (function(){
   "use strict";
 
@@ -243,8 +249,8 @@ svg.chart{display:block;width:100%;height:auto;max-width:100%}
   // Both values are meant to ship in browser code. What protects the data is
   // the row-level security policy on the table, which filters every query to
   // the signed-in account.
-  var SUPABASE_URL = '__SUPABASE_URL__';
-  var SUPABASE_KEY = '__SUPABASE_ANON_KEY__';
+  var SUPABASE_URL = 'https://nufwvbyyymhojrvcnijy.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_ktptNBumOnqoEQHa-n24mg_jUUs698i';
 
   var STORE_KEY = 'liftlog.v1';
 

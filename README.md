@@ -18,9 +18,17 @@ stylesheet. Open the file directly from disk and it runs.
 
 ## Data
 
-Entries are saved to `localStorage`, so they stay in the browser that wrote them.
-They do not sync between devices. Use **Export backup** to write a dated JSON file
-and **Import backup** to load it somewhere else.
+Sign in with an emailed link and the log syncs across devices, backed by a Supabase
+table. Entries are also written to `localStorage`, so the page keeps working while
+signed out or offline and uploads on the next change.
+
+The Supabase project URL and publishable key in `index.html` are meant to ship in
+browser code. What protects the data is row-level security on the `lift_log` table:
+every query is filtered to the signed-in account, so another visitor to this page
+gets their own empty log and cannot read or modify anyone else's.
+
+**Export backup** writes a dated JSON file and **Import backup** reads one back,
+for moving data by hand or keeping a copy outside the database.
 
 Private windows usually block `localStorage`; the page says so rather than dropping
 entries silently.
