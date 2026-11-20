@@ -607,7 +607,17 @@ if (!window.supabase) {
   function syncFailed(err){
     setSync('bad', 'Sync failed \u2014 saved locally');
     var msg = (err && (err.message || err.error_description)) || 'unknown error';
-    flash('Could not reach the sync server (' + msg + '). Your entries are safe in this browser and will upload on the next change.');
+    var hint = '';
+    if (/permission denied/i.test(msg)){
+      hint = ' The database has not granted this account access to the table.';
+    } else if (/row-level security/i.test(msg)){
+      hint = ' The table\u2019s access policies rejected the write.';
+    } else if (/relation .* does not exist/i.test(msg)){
+      hint = ' The lift_log table has not been created yet.';
+    } else if (/fetch|network/i.test(msg)){
+      hint = ' The sync server could not be reached.';
+    }
+    flash('Sync error: ' + msg + '.' + hint + ' Your entries are safe in this browser and will upload once this is resolved.');
   }
 
   function signIn(email){
