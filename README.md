@@ -10,9 +10,15 @@ Log weights and per-set reps, watch each lift's progression, and swap exercises 
 Everything is one `index.html` — no build step, no dependencies beyond a Google Fonts
 stylesheet. Open the file directly from disk and it runs.
 
-- **Targets.** Each exercise carries a set count and rep range, shown as `3×6–8`.
+- **Intensity.** Each exercise is set to a heavy, moderate or light week, with its
+  own rep range for each (heavy defaults to 3-5 on compound lifts). The whole day
+  can be switched at once, or a single exercise overridden.
+- **Targets.** Each exercise carries a set count and the rep range for its current
+  intensity, shown as `Heavy 3×3–5`.
 - **Progression.** When every set reaches the top of the range, the exercise is flagged
   "Add weight". The rule is to add 2.5–5 lb and work back up from the bottom of the range.
+  Each entry records the intensity it was done at, and the chart draws one line per
+  intensity, so a heavy week's weight is never compared against a light week's.
 - **Editing.** Any exercise can be renamed, moved to another day, retired, or swapped out —
   either starting a fresh history or keeping the existing curve.
 
