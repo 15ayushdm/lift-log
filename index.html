@@ -313,6 +313,23 @@ svg.chart{display:block;width:100%;height:auto;max-width:100%}
         </div>
         <button class="btn" type="submit" id="btnSignIn">Sign in</button>
         <button class="btn ghost" type="button" id="btnSignUp">Create account</button>
+        <button class="btn quiet" type="button" id="btnForgot">Forgot password</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="pwBar" hidden>
+    <div class="panel authpanel">
+      <div>
+        <h3>Set a new password</h3>
+        <p class="muted">You opened a reset link. Choose a new password to finish — you will use it on your other devices too.</p>
+      </div>
+      <form class="authrow" id="pwForm">
+        <div class="field" style="flex:1 1 220px">
+          <label for="pwNew">New password</label>
+          <input id="pwNew" type="password" autocomplete="new-password" minlength="6" required>
+        </div>
+        <button class="btn" type="submit" id="btnSetPw">Save password</button>
       </form>
     </div>
   </div>
@@ -754,7 +771,10 @@ if (!window.supabase) {
       setSync('bad', 'Cannot sign in');
     });
 
-    sb.auth.onAuthStateChange(function(_evt, s){ onSession(s || null); });
+    sb.auth.onAuthStateChange(function(evt, s){
+      if (evt === 'PASSWORD_RECOVERY') showRecovery(true);
+      onSession(s || null);
+    });
 
     window.addEventListener('focus', function(){ if (session) pull(false); });
     document.addEventListener('visibilitychange', function(){
@@ -891,6 +911,7 @@ if (!window.supabase) {
     btn.textContent = on ? 'Working\u2026' : label;
     document.getElementById('btnSignIn').disabled = on;
     document.getElementById('btnSignUp').disabled = on;
+    document.getElementById('btnForgot').disabled = on;
   }
 
   function authError(err){
@@ -905,7 +926,11 @@ if (!window.supabase) {
       return 'Password is too short. Use at least six characters.';
     }
     if (/email rate limit|over_email_send_rate/i.test(msg)){
-      return 'The project is still set to confirm new accounts by email, and that quota is used up. Turn off "Confirm email" in Supabase, then try again.';
+      return 'The project\u2019s email quota is used up. The built-in sender allows only a couple of messages an hour, ' +
+             'so wait an hour, or set the password directly from the Supabase dashboard under Authentication \u2192 Users.';
+    }
+    if (/same.*password|should be different/i.test(msg)){
+      return 'That is already your password. Choose a different one.';
     }
     return msg;
   }
@@ -947,11 +972,57 @@ if (!window.supabase) {
     });
   }
 
+  function showRecovery(on){
+    document.getElementById('pwBar').hidden = !on;
+    if (on) document.getElementById('authBar').hidden = true;
+  }
+
+  function forgotPassword(){
+    if (!sb){ flash('Sync is not configured on this copy of the page.'); return; }
+    var f = authFields();
+    if (!f.email){ flash('Type your email in the box first, then choose Forgot password.'); return; }
+    var btn = document.getElementById('btnForgot');
+    authBusy(btn, true, 'Forgot password');
+    sb.auth.resetPasswordForEmail(f.email, {
+      redirectTo: window.location.origin + window.location.pathname
+    }).then(function(res){
+      authBusy(btn, false, 'Forgot password');
+      if (res.error) throw res.error;
+      clearFlash();
+      document.getElementById('authHint').textContent =
+        'If an account exists for ' + f.email + ', a reset link is on its way. Open it on this device. ' +
+        'Check spam, and give it a few minutes.';
+    }).catch(function(err){
+      authBusy(btn, false, 'Forgot password');
+      flash(authError(err));
+    });
+  }
+
+  function setNewPassword(){
+    if (!sb) return;
+    var el = document.getElementById('pwNew');
+    var v = el.value || '';
+    if (v.length < 6){ flash('Use at least six characters.'); return; }
+    var btn = document.getElementById('btnSetPw');
+    btn.disabled = true; btn.textContent = 'Saving\u2026';
+    sb.auth.updateUser({password: v}).then(function(res){
+      btn.disabled = false; btn.textContent = 'Save password';
+      if (res.error) throw res.error;
+      el.value = '';
+      showRecovery(false);
+      flash('Password updated. Use it on your other devices from now on.');
+    }).catch(function(err){
+      btn.disabled = false; btn.textContent = 'Save password';
+      flash(authError(err));
+    });
+  }
+
   function signOut(){
     if (!sb) return;
     sb.auth.signOut().then(function(){
       session = null;
       offlineUser = null;
+      showRecovery(false);
       rememberUser(null);
       pulledAt = null;
       planOnly();
@@ -1671,6 +1742,11 @@ if (!window.supabase) {
     signIn();
   });
   document.getElementById('btnSignUp').addEventListener('click', function(){ signUp(); });
+  document.getElementById('btnForgot').addEventListener('click', function(){ forgotPassword(); });
+  document.getElementById('pwForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    setNewPassword();
+  });
 
   // With no network there is no way to verify a session, but this is the
   // owner's own device and their log is already here. Show it rather than an

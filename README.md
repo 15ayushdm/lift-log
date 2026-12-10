@@ -45,7 +45,13 @@ stylesheet and the Supabase client. Open the file directly from disk and it runs
 ## Data
 
 Sign in with an email and password and the log syncs across devices, backed by a
-Supabase table. No email is ever sent, so there is no delivery quota to run into. Entries are also written to `localStorage`, so the page keeps working while
+Supabase table. Signing in and creating an account send no email at all.
+
+**Forgot password** does send one, through Supabase's built-in sender, which is a
+testing service capped at roughly two messages an hour. If it rate-limits, the
+password can also be set directly from the Supabase dashboard under
+Authentication → Users, which needs no email. Configuring custom SMTP removes the
+cap if resets ever become routine. Entries are also written to `localStorage`, so the page keeps working while
 signed out or offline and uploads on the next change.
 
 The Supabase project URL and publishable key in `index.html` are meant to ship in
