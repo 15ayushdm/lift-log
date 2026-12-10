@@ -5,10 +5,26 @@ Log weights and per-set reps, watch each lift's progression, and swap exercises 
 
 **Live:** https://15ayushdm.github.io/lift-log/
 
+## Install it
+
+On iPhone: open the site in Safari, Share, **Add to Home Screen**. It gets its own
+icon and opens full screen with no browser chrome. A home screen web app has its own
+storage, so sign in once more inside it.
+
+## Offline
+
+A service worker caches the page, the icons and the sign-in library, so the app opens
+and works in a gym with no signal. Entries logged offline are saved on the device and
+marked pending; when the connection returns they are merged with whatever the server
+has rather than one side overwriting the other, so neither a gym session nor another
+device's entries are lost. Nothing from Supabase is ever cached: live data and
+credentials always come from the network.
+
 ## How it works
 
 Everything is one `index.html` — no build step, no dependencies beyond a Google Fonts
-stylesheet. Open the file directly from disk and it runs.
+stylesheet and the Supabase client. Open the file directly from disk and it runs
+(without sync, which needs a real origin).
 
 - **Intensity.** Each exercise is set to a heavy, moderate or light week, with its
   own rep range for each (heavy defaults to 3-5 on compound lifts). The whole day

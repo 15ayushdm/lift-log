@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lift Log</title>
+<meta name="theme-color" content="#f3f2ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Lift Log">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -304,6 +309,8 @@ if (!window.supabase) {
   var SUPABASE_KEY = 'sb_publishable_ktptNBumOnqoEQHa-n24mg_jUUs698i';
 
   var LEGACY_KEY = 'liftlog.v1';   // pre-sync single-browser data, migrated once
+  var LAST_USER_KEY = 'liftlog.lastUser';
+  var offlineUser = null;          // who this device belongs to when there is no network
 
   var DAYS = [
     {k:'tue', label:'Tue', sub:'Push'},
@@ -561,8 +568,38 @@ if (!window.supabase) {
   // Logged weights belong to an account, never to the page. Signed out, the
   // plan is visible but carries no numbers, so this public page shows a
   // visitor nothing about anyone's training.
-  function storeKey(){
-    return session && session.user ? 'liftlog.v1.' + session.user.id : null;
+  function uid(){
+    if (session && session.user) return session.user.id;
+    return offlineUser;
+  }
+  function storeKey(){ return uid() ? 'liftlog.v1.' + uid() : null; }
+  function dirtyKey(){ return uid() ? 'liftlog.dirty.' + uid() : null; }
+
+  function ls(fn, fallback){
+    try { return fn(window.localStorage); } catch(e){ return fallback; }
+  }
+  function rememberUser(id){
+    ls(function(s){ return id ? s.setItem(LAST_USER_KEY, id) : s.removeItem(LAST_USER_KEY); });
+  }
+  function lastUser(){ return ls(function(s){ return s.getItem(LAST_USER_KEY); }, null); }
+
+  // Set whenever a change has not reached the server yet.
+  function markDirty(){ var k = dirtyKey(); if (k) ls(function(s){ s.setItem(k, String(Date.now())); }); }
+  function clearDirty(){ var k = dirtyKey(); if (k) ls(function(s){ s.removeItem(k); }); }
+  function isDirty(){ var k = dirtyKey(); return k ? !!ls(function(s){ return s.getItem(k); }, null) : false; }
+
+  // Union by id, local winning ties. Used when this device logged offline and
+  // the server has also moved on: neither side should be thrown away.
+  function mergeStates(local, remote){
+    function index(list, into){
+      (list || []).forEach(function(x){ if (x && x.id) into[x.id] = x; });
+      return into;
+    }
+    function values(o){ return Object.keys(o).map(function(k){ return o[k]; }); }
+    return {
+      exercises: values(index(local.exercises, index(remote.exercises, {}))),
+      logs: values(index(local.logs, index(remote.logs, {})))
+    };
   }
 
   function planOnly(){
@@ -626,7 +663,7 @@ if (!window.supabase) {
     }
   }
 
-  function commit(){ save(); queuePush(); render(); }
+  function commit(){ save(); markDirty(); queuePush(); render(); }
 
   // ---------- sync ----------
   var sb = null;
@@ -635,7 +672,7 @@ if (!window.supabase) {
   var pulledAt = null;
   var syncing = false;
 
-  function signedIn(){ return !!(session && session.user); }
+  function signedIn(){ return !!uid(); }
 
   function configured(){
     return SUPABASE_URL.indexOf('__') !== 0 && SUPABASE_KEY.indexOf('__') !== 0;
@@ -657,6 +694,10 @@ if (!window.supabase) {
       return;
     }
     if (!window.supabase || !window.supabase.createClient){
+      if (offlineUser || !navigator.onLine){
+        setSync('off', 'Offline \u2014 saved on this device');
+        return;
+      }
       setSync('bad', 'Cannot sign in');
       flash('The sign-in library did not load, usually a blocked CDN or an extension. ' +
             'Without it this page cannot reach your log. Try another network or browser.');
@@ -691,11 +732,18 @@ if (!window.supabase) {
     session = s;
     var now = s && s.user && s.user.id;
     if (!now){
+      if (offlineUser && !navigator.onLine){
+        setSync('off', 'Offline \u2014 saved on this device');
+        showAuth(false);
+        return;
+      }
       if (was){ planOnly(); render(); }
       setSync('off', 'Not signed in');
       showAuth(true);
       return;
     }
+    offlineUser = null;
+    rememberUser(now);
     showAuth(false);
     if (was !== now){
       // Clean the magic-link fragment out of the address bar.
@@ -713,25 +761,40 @@ if (!window.supabase) {
       .then(function(res){
         if (res.error) throw res.error;
         var row = res.data;
-        if (row && row.data && Array.isArray(row.data.exercises) && row.data.exercises.length){
+        var remote = (row && row.data && Array.isArray(row.data.exercises) && row.data.exercises.length)
+          ? {exercises: row.data.exercises, logs: Array.isArray(row.data.logs) ? row.data.logs : []}
+          : null;
+        var local = readStore(storeKey());
+
+        if (remote && local && isDirty()){
+          // This device logged while offline and the server has its own copy.
+          // Merge, so neither the gym session nor another device is lost.
+          adopt(mergeStates(local, remote));
+          save();
+          render();
+          push();
+          return;
+        }
+        if (remote){
           var remoteAt = row.updated_at;
           if (adoptAlways || !pulledAt || remoteAt > pulledAt){
-            adopt({exercises: row.data.exercises, logs: row.data.logs});
+            adopt(remote);
             save();
             render();
           }
           pulledAt = remoteAt;
+          clearDirty();
           synced();
-        } else {
-          // Nothing stored for this account yet. Prefer what this browser
-          // already holds for it, then anything saved before sync existed,
-          // and fall back to the starting plan and weights.
-          var local = readStore(storeKey()) || readStore(LEGACY_KEY);
-          if (local) adopt(local); else { planOnly(); logs = startingWeights(); }
-          save();
-          render();
-          push();
+          return;
         }
+        // Nothing stored for this account yet. Prefer what this browser
+        // already holds for it, then anything saved before sync existed,
+        // and fall back to the starting plan and weights.
+        var seed = local || readStore(LEGACY_KEY);
+        if (seed) adopt(seed); else { planOnly(); logs = startingWeights(); }
+        save();
+        render();
+        push();
       })
       .catch(function(err){ syncFailed(err); });
   }
@@ -755,6 +818,7 @@ if (!window.supabase) {
         syncing = false;
         if (res.error) throw res.error;
         if (res.data) pulledAt = res.data.updated_at;
+        clearDirty();
         synced();
       })
       .catch(function(err){ syncing = false; syncFailed(err); });
@@ -852,6 +916,8 @@ if (!window.supabase) {
     if (!sb) return;
     sb.auth.signOut().then(function(){
       session = null;
+      offlineUser = null;
+      rememberUser(null);
       pulledAt = null;
       planOnly();
       setSync('off', 'Not signed in');
@@ -1508,8 +1574,45 @@ if (!window.supabase) {
   });
   document.getElementById('btnSignUp').addEventListener('click', function(){ signUp(); });
 
+  // With no network there is no way to verify a session, but this is the
+  // owner's own device and their log is already here. Show it rather than an
+  // empty plan, and keep it writable so a gym session is not lost.
+  function bootOffline(){
+    if (navigator.onLine) return;
+    var who = lastUser();
+    if (!who) return;
+    offlineUser = who;
+    var saved = readStore('liftlog.v1.' + who);
+    if (saved) adopt(saved);
+    showAuth(false);
+    setSync('off', 'Offline \u2014 saved on this device');
+    render();
+  }
+
+  window.addEventListener('offline', function(){
+    if (!offlineUser && session && session.user) offlineUser = session.user.id;
+    if (signedIn()) setSync('off', 'Offline \u2014 saved on this device');
+  });
+
+  window.addEventListener('online', function(){
+    if (!sb) return;
+    setSync('', 'Reconnecting\u2026');
+    sb.auth.getSession().then(function(res){
+      var s = (res && res.data && res.data.session) || null;
+      if (s){ offlineUser = null; onSession(s); }
+      else { setSync('bad', 'Sign in again to sync'); showAuth(true); }
+    }).catch(function(){ setSync('bad', 'Still offline'); });
+  });
+
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
+    window.addEventListener('load', function(){
+      navigator.serviceWorker.register('sw.js').catch(function(){});
+    });
+  }
+
   planOnly();
   render();
+  bootOffline();
   initSync();
 })();
 </script>
