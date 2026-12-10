@@ -35,6 +35,10 @@ stylesheet and the Supabase client. Open the file directly from disk and it runs
   "Add weight". The rule is to add 2.5–5 lb and work back up from the bottom of the range.
   Each entry records the intensity it was done at, and the chart draws one line per
   intensity, so a heavy week's weight is never compared against a light week's.
+- **Attendance.** The progress tab opens with five weeks of training days, laid out by
+  weekday and shaded by how many exercises were logged. Planned days with nothing
+  logged are outlined, so a day being skipped week after week shows up as a pattern
+  rather than just a lower total.
 - **Editing.** Any exercise can be renamed, moved to another day, retired, or swapped out —
   either starting a fresh history or keeping the existing curve.
 
