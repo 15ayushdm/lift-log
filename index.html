@@ -460,8 +460,17 @@ if (!window.supabase) {
                  return a.date < b.date ? -1 : 1;
                });
   }
+  // A one-off is pinned to the date it was added. It stays on its day for the
+  // rest of that week, so a late log is still possible, then drops off before
+  // that weekday comes round again and the plan is unchanged.
+  function oneOffCurrent(ex){
+    if (!ex || !ex.oneOff) return true;
+    var age = dayNum(todayISO()) - dayNum(ex.oneOff);
+    return age >= 0 && age <= 6;
+  }
+
   function activeFor(day){
-    return exercises.filter(function(e){ return e.day === day && !e.archived; })
+    return exercises.filter(function(e){ return e.day === day && !e.archived && oneOffCurrent(e); })
                     .sort(function(a,b){ return (a.order||0) - (b.order||0); });
   }
 
@@ -558,6 +567,7 @@ if (!window.supabase) {
   }
   function subLine(ex){
     var bits = [];
+    if (ex.oneOff) bits.push('One-off ' + shortDate(ex.oneOff));
     if (ex.note) bits.push(ex.note);
     bits.push(intensityLabel(intensityOf(ex)) + ' ' + targetText(ex));
     return bits.join(' \u00b7 ');
@@ -1211,6 +1221,10 @@ if (!window.supabase) {
             '<div class="reps-grid"><input id="newRepLow" type="number" min="1" step="1" value="6">' +
             '<input id="newRepHigh" type="number" min="1" step="1" value="8"></div></div>' +
         '</div>' +
+        '<label class="radio"><input type="radio" name="newrepeat" value="weekly" checked>' +
+          '<span><b>Every week.</b> Part of the plan from now on.</span></label>' +
+        '<label class="radio"><input type="radio" name="newrepeat" value="once">' +
+          '<span><b>Just today.</b> Log it once; it leaves the plan afterwards and next week is unchanged.</span></label>' +
         '<div class="actions">' +
           '<button class="btn" data-act="add-save" data-day="' + day + '">Add exercise</button>' +
           '<button class="btn ghost" data-act="add-cancel">Cancel</button>' +
@@ -1329,6 +1343,7 @@ if (!window.supabase) {
         '<div class="actions">' +
           '<button class="btn" data-act="edit-save" data-id="' + ex.id + '">Save changes</button>' +
           '<button class="btn ghost" data-act="mode" data-id="' + ex.id + '" data-mode="log">Cancel</button>' +
+          (ex.oneOff ? '<button class="btn ghost" data-act="make-weekly" data-id="' + ex.id + '">Keep every week</button>' : '') +
           '<button class="btn danger" data-act="archive" data-id="' + ex.id + '">Retire this exercise</button>' +
         '</div>' +
         '<div class="muted">Retiring keeps the history under <em>All · Progress</em> but takes it off the day.</div>' +
@@ -1438,6 +1453,14 @@ if (!window.supabase) {
       list.forEach(function(ex){ html += progressRow(ex, false); });
       html += '</div>';
     });
+    var past = exercises.filter(function(e){ return e.oneOff && !e.archived && !oneOffCurrent(e); });
+    if (past.length){
+      past.sort(function(a,b){ return a.oneOff < b.oneOff ? 1 : -1; });
+      html += '<div class="pgroup"><h2>One-off sessions</h2>';
+      past.forEach(function(ex){ html += progressRow(ex, false); });
+      html += '</div>';
+    }
+
     var retired = exercises.filter(function(e){ return e.archived; });
     if (retired.length){
       html += '<div class="pgroup"><h2>Retired</h2>';
@@ -1520,8 +1543,11 @@ if (!window.supabase) {
     var r = readRange({sets:'newSets', low:'newRepLow', high:'newRepHigh'});
     var id = newId();
     var maxOrder = activeFor(day).reduce(function(m, e){ return Math.max(m, e.order||0); }, 0);
+    var repeat = document.querySelector('input[name="newrepeat"]:checked');
+    var once = !!repeat && repeat.value === 'once';
     exercises.push({id:id, name:name, day:day, note:note, order:maxOrder + 10, archived:false,
-                    sets:r.sets, repLow:r.repLow, repHigh:r.repHigh});
+                    sets:r.sets, repLow:r.repLow, repHigh:r.repHigh,
+                    oneOff: once ? todayISO() : null});
     if (!isNaN(w)) logs.push({id:newId(), exerciseId:id, weight:w, reps:[], date:todayISO(), ts:Date.now()});
     addingDay = null;
     openId = id;
@@ -1549,6 +1575,15 @@ if (!window.supabase) {
     commit();
   }
 
+  function makeWeekly(exId){
+    var ex = byId(exId);
+    if (!ex || !ex.oneOff) return;
+    ex.oneOff = null;
+    mode[exId] = 'log';
+    clearFlash();
+    commit();
+  }
+
   function archiveEx(exId){
     var ex = byId(exId);
     if (!ex) return;
@@ -1572,7 +1607,7 @@ if (!window.supabase) {
     if (fresh){
       var nid = newId();
       exercises.push({id:nid, name:name, day:ex.day, note:note, order:ex.order||0, archived:false,
-                      sets:r.sets, repLow:r.repLow, repHigh:r.repHigh});
+                      sets:r.sets, repLow:r.repLow, repHigh:r.repHigh, oneOff: ex.oneOff || null});
       ex.archived = true;
       if (!isNaN(w)) logs.push({id:newId(), exerciseId:nid, weight:w, reps:[], date:todayISO(), ts:Date.now()});
       openId = nid;
@@ -1685,6 +1720,8 @@ if (!window.supabase) {
     } else if (act === 'add-cancel'){ addingDay = null; render();
     } else if (act === 'add-save'){ addExercise(t.getAttribute('data-day'));
     } else if (act === 'edit-save'){ saveEdit(id);
+    } else if (act === 'make-weekly'){
+      makeWeekly(id);
     } else if (act === 'archive'){ archiveEx(id);
     } else if (act === 'swap-save'){ swapEx(id); }
   });

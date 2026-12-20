@@ -39,6 +39,11 @@ stylesheet and the Supabase client. Open the file directly from disk and it runs
   weekday and shaded by how many exercises were logged. Planned days with nothing
   logged are outlined, so a day being skipped week after week shows up as a pattern
   rather than just a lower total.
+- **One-offs.** An exercise can be added for today only. It sits on its day for the
+  rest of that week, so a late log still works, then leaves the plan before that
+  weekday comes round again — next week is untouched. Its history stays, under
+  *One-off sessions* in the progress tab, and **Keep every week** promotes one into
+  the plan if it turns out to be worth repeating.
 - **Editing.** Any exercise can be renamed, moved to another day, retired, or swapped out —
   either starting a fresh history or keeping the existing curve.
 
